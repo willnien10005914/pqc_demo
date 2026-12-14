@@ -1,0 +1,15 @@
+# PC (server) — python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+fastapi
+uvicorn[standard]
+websockets
+cryptography>=42
+kyber-py
+dilithium-py
+cupy-cuda12x[ctk]
+numpy
+sympy
+fpylll
+cysignals
+qiskit-aer
+cudaq
+# Jetson (client) — same minus cupy/fastapi: websockets cryptography kyber-py dilithium-py

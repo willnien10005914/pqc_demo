@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PQC 演算法安全性自動比較 — PC (RTX 4090) × Jetson Orin</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>演算法加密安全性自動比較測試</h1>
+  <p class="sub">PC（RTX 4090）⇄ Jetson Orin 自動完成：建立安全通道 → 傳送機密訊息 → 攔截密文 → 發動攻擊 → 統計誰被破、如何被破、多久被破</p>
+  <div class="badges">
+    <span id="badge-jetson" class="badge off">Jetson 未連線</span>
+    <span id="badge-run" class="badge off">尚未執行</span>
+    <span class="badge">攻擊端：RTX 4090 ＋ 本機 AI 代理（qwen2.5:7b）</span>
+  </div>
+</header>
+
+<main>
+<section class="card">
+  <h2>① 自動測試控制</h2>
+  <div class="row">
+    <button id="btn-auto" class="warn">開始自動比較測試</button>
+    <label>每種演算法攻擊上限（秒）：
+      <select id="auto-cap">
+        <option value="60">60（快速驗證）</option>
+        <option value="600">600（10 分鐘）</option>
+        <option value="3600">3600（1 小時）</option>
+        <option value="43200">43200（12 小時）</option>
+        <option value="86400" selected>86400（24 小時，正式）</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="auto-on-connect"> Jetson 連線後自動開始</label>
+  </div>
+  <p id="auto-status" class="hint">流程全自動：八種演算法逐一與 Jetson 建通道、傳一則機密訊息，攔截密文後平行攻擊，並先執行非古典（量子）縮放模擬與資源估算；時限內未還原金鑰／明文即判定防守成功。非古典模擬不列入攻破。</p>
+  <div id="phase" class="mono">（待命）</div>
+</section>
+
+<section class="card">
+  <h2>② 即時進度</h2>
+  <table id="auto-table"><thead><tr><th>演算法</th><th>目前狀態</th><th>已嘗試次數</th><th>結果</th><th>耗時（秒）</th></tr></thead><tbody></tbody></table>
+</section>
+
+<section class="card">
+  <h2>③ 比較總表與分析 Summary</h2>
+  <p class="explain">標籤說明：<span class="tag pqc">PQC（FIPS 203）</span> 後量子公鑰演算法（NIST 標準 ML-KEM／ML-DSA／SLH-DSA 家族，本測試為 ML-KEM-768 格密碼）　
+  <span class="tag hybrid">混合（傳統＋PQC）</span> X25519 與 ML-KEM 並用，任一被破仍安全　
+  <span class="tag sym">抗量子（對稱，非 PQC）</span> AES-256 本身可擋 Grover，但屬對稱加密，不是 PQC 公鑰演算法　
+  <span class="tag classical">傳統（非 PQC）</span> RSA／ECC／Bitcoin，Shor 量子演算法可破。本測試八種中，真正的 PQC 只有 ML-KEM 與混合模式。</p>
+  <div id="auto-stats" class="mono hidden"></div>
+  <table id="summary-table"><thead><tr><th>排名</th><th>演算法</th><th>量子安全</th><th>被破方式／攻擊手法</th><th>結果</th><th>第幾小時被破</th><th>攻破或防守耗時</th><th>總嘗試次數</th><th>真實世界破解估計</th><th>安全評級</th></tr></thead><tbody></tbody></table>
+  <div id="analysis"></div>
+</section>
+
+<section class="card">
+  <h2>④ 攻擊手法與判讀說明</h2>
+  <table>
+    <thead><tr><th>演算法</th><th>攻擊手法（本示範實際執行）</th><th>如何判定被破</th></tr></thead>
+    <tbody>
+      <tr><td>Bitcoin secp256k1</td><td>對錢包公鑰持續 Pollard rho 反推私鑰（需約 2^128 步）；非古典：Shor 資源估算＋縮小曲線/模數縮放模擬</td><td>還原私鑰即可盜走資金／偽造簽章；量子估算本身不算攻破</td></tr>
+      <tr><td>弱 PIN AES-128</td><td>RTX 4090 CUDA 已知明文窮舉 PIN 空間</td><td>找到金鑰且 AES-GCM 標籤驗證通過、明文被讀出</td></tr>
+      <tr><td>弱 PIN AES-256</td><td>同上（演算法換 AES-256，金鑰仍只有 32-bit PIN）</td><td>同上 — 證明換強演算法救不了弱金鑰</td></tr>
+      <tr><td>AES-256 完整金鑰</td><td>RTX 4090 對 2^256 空間持續窮舉計次；非古典：Grover 2^128 資源估算＋小空間模擬</td><td>窮舉命中金鑰（實務上不可能）；Grover 估算不算攻破</td></tr>
+      <tr><td>RSA-2048</td><td>分解工具箱（試除／Fermat／Pollard p-1）＋ Pollard rho 持續迭代；非古典：Shor 資源估算＋縮小模數週期尋找模擬</td><td>分解出真實因數 → 解開會話金鑰 → 解出明文</td></tr>
+      <tr><td>ECDH P-256</td><td>對真實公鑰持續 Pollard rho 群運算（需約 2^128 步）；非古典：Shor 資源估算＋縮放模擬</td><td>還原真實私鑰 → 算出共享祕密 → 解出明文</td></tr>
+      <tr><td>ML-KEM-768（格）</td><td>隨機化格規約（fpylll LLL）持續嘗試候選短向量；非古典：量子格篩估算＋格維度縮放模擬；完整 BKZ／Core-SVP 約 2^112</td><td>還原共享祕密 → 解出明文；縮小格模擬不算攻破</td></tr>
+      <tr><td>混合 X25519＋ML-KEM</td><td>同格規約持續嘗試，且必須同時破 X25519 才算成功</td><td>兩道防線同時被破 → 解出明文</td></tr>
+    </tbody>
+  </table>
+  <details><summary>為什麼弱 PIN 幾秒就破，真 AES-128 不會？</summary>
+    <p class="explain">訊息明文有固定檔頭，攻擊者可逐把驗證候選金鑰。AES-128 有 2^128 把鑰匙，RTX 4090 每秒約 37 億把也要約 2.9×10^21 年；但金鑰若由 32-bit PIN 派生，只剩 43 億把，幾秒窮舉完。破口是金鑰熵，不是 AES 本身。</p></details>
+  <details><summary>「防守成功」是什麼意思？量子電腦呢？</summary>
+    <p class="explain">防守成功＝在攻擊上限內，攻擊者用攔截到的公開資料與密文無法還原金鑰或明文（紀錄含總嘗試次數）。但要注意：RSA 與 ECDH 的防守只是「古典電腦＋時限內」的安全，Shor 演算法在夠大的量子電腦上能多項式時間破解，且攻擊者可先存下密文日後解密（Harvest Now, Decrypt Later）。ML-KEM 與混合模式目前古典與量子估計皆不可行，這是遷移到 PQC 的核心理由。</p></details>
+  <details><summary>非古典作法如何判讀？</summary>
+    <p class="explain">本系統以 NVIDIA CUDA-Q 的 <b>nvidia</b> target（cuStateVec）在 RTX 4090 上實際執行縮放版 Shor 週期尋找與 Grover 搜尋量子電路，並做不同維度的 LLL 格規約與真實參數的量子資源門檻估算。這些 GPU 量子電路模擬證明攻擊方法與成本成長方向，但不會、也不能在現有硬體上攻破 RSA-2048、P-256 或 ML-KEM-768，因此不列入「攻破」。PQC 被評為較安全，是因為 RSA/ECC 存在 Shor 多項式量子攻擊路徑，而 ML-KEM 目前最佳量子格篩仍約 2^100 級，不是只因本輪 24 小時未被古典攻擊攻破。</p></details>
+  <details><summary>AI 用古典方式（非量子）如何攻擊加密？本實驗實作了什麼？</summary>
+    <p class="explain">目前真實世界用 AI 攻破非量子加密的主流路徑有四類，本實驗皆已實作並納入每輪流程：(1) <b>LLM 閉迴路調參</b>：本機 Qwen 依攔截特徵輸出 JSON 參數，直接驅動 RSA Brent 批次 GCD、ECDLP r-adding walk 與 LLL δ；(2) <b>AI 弱金鑰先驗排序（PassGAN 思路）</b>：先測高機率人類／結構化 PIN，再交 GPU 窮舉；(3) <b>Gohr 式神經網路密文區分器</b>：訓練 MLP 驗證對弱古典密碼達 >90% 辨識率，對真實 AES-GCM 僅 ~50%（無統計洩漏）；(4) <b>ML 側通道剖析與 SALSA 式 ML-LWE</b>：示範 ML 可用少數功耗軌跡攻破無遮罩硬體實作，及僅在去模折疊的極小維度 LWE 有效，仍無法攻破高維 ML-KEM-768。</p></details>
+  <details><summary>字元 XOR／AND／OR 自製「加密」為什麼不行？</summary>
+    <p class="explain">XOR 重複字串是古典流密碼：金鑰週期重複可被統計找出長度並逐位破解，知道一小段明文就能反算金鑰；同金鑰流用兩次，兩密文 XOR 即兩明文 XOR。AND／OR 不可逆且直接洩漏位元，連收方都無法唯一還原。正規做法是 AES-GCM 等高熵金鑰＋nonce 不重用的演算法。</p></details>
+</section>
+</main>
+
+<footer>僅供使用者自有裝置間的教學示範．攻擊目標皆為本程式即時產生的教學金鑰．紀錄：server/records.jsonl，報告：server/automation_report.json</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>
